@@ -1,0 +1,147 @@
+{
+ "label": "quantization-cpu",
+ "date": "2026-12-23T14:25:42+00:00",
+ "hardware": "Intel Core Ultra 5 125H (laptop CPU)",
+ "device": "cpu",
+ "torch": "2.16.0+cpu",
+ "torch_threads": 14,
+ "python": "3.14.6",
+ "os": "Windows-11-10.0.26300-SP0",
+ "settings": {
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "dataset": "WikiText-2 raw, test set",
+  "windows": 16,
+  "window_tokens": 512,
+  "prompt_tokens": 64,
+  "new_tokens": 32,
+  "repeats": 3
+ },
+ "formats": {
+  "float32": {
+   "compute_dtype": "float32",
+   "speed": {
+    "1": {
+     "prefill_seconds": 0.20382720000634436,
+     "decode_tokens_per_second": {
+      "median": 16.87277997713805,
+      "min": 14.821962294389317,
+      "max": 17.003487149596946
+     }
+    },
+    "8": {
+     "prefill_seconds": 1.2047561000072164,
+     "decode_tokens_per_second": {
+      "median": 92.5311762289363,
+      "min": 89.04751714662214,
+      "max": 98.04528343950557
+     }
+    }
+   },
+   "weight_bytes": 1976131072,
+   "window_losses": [
+    2.56449031829834,
+    3.1126537322998047,
+    3.1112184524536133,
+    3.035032033920288,
+    2.8261325359344482,
+    2.976707696914673,
+    3.099865198135376,
+    3.2118496894836426,
+    3.5298678874969482,
+    3.2962560653686523,
+    3.0667552947998047,
+    2.9515202045440674,
+    3.4660120010375977,
+    3.083289861679077,
+    3.1069676876068115,
+    3.3418898582458496
+   ],
+   "perplexity": 22.44980172697507,
+   "sample": " Paris. It is the largest city in Europe and the third largest city in the world. It is located in the south"
+  },
+  "float16": {
+   "compute_dtype": "float16",
+   "speed": {
+    "1": {
+     "prefill_seconds": 1.1356473000050755,
+     "decode_tokens_per_second": {
+      "median": 21.543198556420418,
+      "min": 21.23580859032317,
+      "max": 21.627636442602256
+     }
+    },
+    "8": {
+     "prefill_seconds": 7.872353799990378,
+     "decode_tokens_per_second": {
+      "median": 36.35102400403488,
+      "min": 33.62727865866735,
+      "max": 38.63557967434812
+     }
+    }
+   },
+   "weight_bytes": 988065536,
+   "window_losses": [
+    2.563577890396118,
+    3.1131787300109863,
+    3.11064076423645,
+    3.0330870151519775,
+    2.82541823387146,
+    2.976477861404419,
+    3.0994043350219727,
+    3.2117228507995605,
+    3.5295684337615967,
+    3.2963614463806152,
+    3.0672197341918945,
+    2.9504246711730957,
+    3.4650142192840576,
+    3.0823042392730713,
+    3.1054880619049072,
+    3.341989755630493
+   ],
+   "perplexity": 22.437695743523747,
+   "sample": " Paris. It is the largest city in Europe and the third largest city in the world. It is located in the south"
+  },
+  "int8": {
+   "compute_dtype": "float32",
+   "speed": {
+    "1": {
+     "prefill_seconds": 0.2881231000064872,
+     "decode_tokens_per_second": {
+      "median": 6.372844798498093,
+      "min": 6.082312659497274,
+      "max": 6.410587212992225
+     }
+    },
+    "8": {
+     "prefill_seconds": 1.2752731000073254,
+     "decode_tokens_per_second": {
+      "median": 40.203414830995456,
+      "min": 39.37237118293044,
+      "max": 41.515325601391716
+     }
+    }
+   },
+   "weight_bytes": 903867904,
+   "window_losses": [
+    2.559185028076172,
+    3.1127030849456787,
+    3.102368116378784,
+    3.0281190872192383,
+    2.817079782485962,
+    2.969982862472534,
+    3.0925540924072266,
+    3.2142059803009033,
+    3.514389753341675,
+    3.28910231590271,
+    3.060610294342041,
+    2.948751926422119,
+    3.460829019546509,
+    3.079326629638672,
+    3.0992629528045654,
+    3.3386363983154297
+   ],
+   "perplexity": 22.31913110543771,
+   "sample": " Paris. It is the largest city in Europe and the third largest in the world. It is located in the south of"
+  }
+ }
+}

@@ -1,0 +1,6 @@
+# Send only what the image needs
+*
+!pyproject.toml
+!engine
+!server
+**/__pycache__

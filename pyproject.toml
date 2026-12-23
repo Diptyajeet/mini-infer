@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mini-infer"
+version = "0.1.0"
+description = "An LLM inference server from scratch"
+requires-python = ">=3.11"
+dependencies = [
+    "torch",
+    "safetensors",
+    "tokenizers<1",  # 1.0 has another API, without token_to_id
+    "huggingface-hub",
+    "fastapi",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+# transformers is the reference in tests only; engine/ must never import it.
+test = ["pytest", "transformers", "httpx"]
+bench = ["httpx", "matplotlib", "pyarrow"]
+
+[tool.setuptools]
+packages = ["engine", "server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "parity: uses the real model or tokenizer (needs a download)",
+]
