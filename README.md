@@ -1,30 +1,67 @@
 # mini-infer
 
-An LLM inference server written from scratch in PyTorch: the Qwen2.5 model, KV cache,
-continuous batching, sampling, int8 quantization and speculative decoding. It serves
-an OpenAI-style completions API.
+[![tests](https://github.com/Diptyajeet/mini-infer/actions/workflows/tests.yml/badge.svg)](https://github.com/Diptyajeet/mini-infer/actions/workflows/tests.yml)
 
-On a Colab T4 with 32 clients, continuous batching makes it **15.8 times faster** than
-serving one request at a time. [vLLM](https://github.com/vllm-project/vllm) is
-still **2.4 times faster** than mini-infer.
+**A small server that runs a large language model (LLM) for many users at once,
+written from scratch in PyTorch.**
+
+You send it a prompt over HTTP, and it streams back the model's answer. The parts that
+make this work and make it fast are implemented here, in readable code, instead of
+being imported from an inference library.
+
+- **15.8 times the throughput** of serving one request at a time, with 32 clients on
+  a T4 GPU.
+- **First token in 1.1 seconds instead of 91** (median) under the same load.
+- **Checked against Hugging Face transformers**, and benchmarked against
+  [vLLM](https://github.com/vllm-project/vllm), a production inference server. vLLM
+  is still 2.4 times faster; the [results](#results) show where.
 
 ![Speed and latency of the three servers](benchmarks/results/t4-servers.png)
 
+**Contents:** [What is inside](#what-is-inside) · [Quick start](#quick-start) ·
+[How it works](#how-it-works) · [Results](#results) · [Tests](#tests) ·
+[Limitations](#limitations)
+
+## What is inside
+
+An LLM writes its answer one token (a word or part of a word) at a time. Each part of
+this project deals with one problem that this causes:
+
+| Part | In simple words | Code |
+|---|---|---|
+| Model | Qwen2.5 built layer by layer, loading the published weights | [model.py](engine/model.py) |
+| KV cache | Remembers earlier tokens, so they are not processed again for every new one | [kv_cache.py](engine/kv_cache.py) |
+| Continuous batching | Runs many requests together; they can join and leave at every step | [scheduler.py](engine/scheduler.py) |
+| Sampling | Chooses the next token: greedy, temperature or top-p | [sampling.py](engine/sampling.py) |
+| Int8 quantization | Stores weights in 8 bits to save memory | [quantize.py](engine/quantize.py) |
+| Speculative decoding | A small model guesses the next tokens and the large one checks them | [speculative.py](engine/speculative.py) |
+| HTTP server | An OpenAI-style completions API with streaming | [app.py](server/app.py) |
+
 ## Quick start
 
-The first start downloads Qwen2.5-0.5B-Instruct (about 1 GB). On a CPU the server
-needs about 3 GB of free memory; with `--dtype float16` about 1.5 GB.
+The first start downloads Qwen2.5-0.5B-Instruct (about 1 GB). No GPU is needed: the
+server uses an NVIDIA GPU if PyTorch finds one, and the CPU otherwise. On a CPU it
+needs about 3 GB of free memory, or about 1.5 GB with `--dtype float16`.
 
-**With Docker**, from this folder:
+### 1. Get the code
+
+```text
+git clone https://github.com/Diptyajeet/mini-infer.git
+cd mini-infer
+```
+
+### 2. Start the server
+
+Choose one of these. The server is ready when it prints `Uvicorn running on ...`.
+
+**Docker:**
 
 ```text
 docker build -t mini-infer .
 docker run --rm -p 127.0.0.1:8000:8000 -v mini-infer-models:/models mini-infer
 ```
 
-Options go at the end, for example `mini-infer --dtype float16`.
-
-**With Python 3.11 or newer**, on Linux or macOS:
+**Python 3.11 or newer, on Linux or macOS:**
 
 ```text
 python3 -m venv .venv
@@ -33,7 +70,7 @@ pip install -e .
 python -m server.app
 ```
 
-On Windows, in PowerShell:
+**Python 3.11 or newer, on Windows (PowerShell):**
 
 ```text
 python -m venv .venv
@@ -41,31 +78,38 @@ python -m venv .venv
 .venv\Scripts\python -m server.app
 ```
 
-The server is ready when it prints `Uvicorn running on ...`. It uses an NVIDIA GPU if
-PyTorch finds one, and the CPU otherwise.
+### 3. Send a request
 
-**Send a request.** The easiest way is the page <http://127.0.0.1:8000/docs>: open
+The easiest way is in the browser: open <http://127.0.0.1:8000/docs>, then
 `POST /v1/completions`, choose "Try it out" and send this:
 
 ```json
 {"prompt": "The capital of France is", "max_tokens": 12, "temperature": 0}
 ```
 
-On Linux or macOS, streaming the answer token by token:
+<details>
+<summary>From a terminal instead</summary>
+
+Linux or macOS, streaming the answer token by token:
 
 ```text
 curl -N http://127.0.0.1:8000/v1/completions -H "Content-Type: application/json" \
   -d '{"prompt": "The capital of France is", "max_tokens": 12, "temperature": 0, "stream": true}'
 ```
 
-In PowerShell:
+PowerShell:
 
 ```text
 $body = '{"prompt": "The capital of France is", "max_tokens": 12, "temperature": 0}'
 (Invoke-RestMethod http://127.0.0.1:8000/v1/completions -Method Post -ContentType application/json -Body $body).choices[0].text
 ```
 
-Useful options (`python -m server.app --help` lists all):
+</details>
+
+### Options
+
+Add these to the end of the start command, with Docker too.
+`python -m server.app --help` lists all of them.
 
 | Option | Effect |
 |---|---|
@@ -75,7 +119,7 @@ Useful options (`python -m server.app --help` lists all):
 | `--mode naive` | one request at a time, the baseline |
 | `--mode naive --draft-model Qwen/Qwen2.5-0.5B-Instruct` | speculative decoding, for the larger model |
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
@@ -92,11 +136,15 @@ flowchart LR
     T -->|server-sent events| C
 ```
 
-At every step the scheduler lets waiting requests join (prefill), then runs the model
-once to produce one token for every active request (decode). Finished requests leave
-at once, and their slot goes to the next one.
+1. A request arrives over HTTP and waits in a queue.
+2. When a slot is free, the scheduler lets it in. The model reads the whole prompt
+   once (**prefill**) and saves the result in the KV cache.
+3. The model then runs again and again, each time producing one new token for every
+   active request (**decode**).
+4. Each token is sent to its client straight away. A finished request leaves at once,
+   and the next one takes its slot.
 
-Every part has a note with its decisions, tests, results and limitations:
+Every part has a design note with its decisions, tests, results and limitations:
 
 | Part | Note |
 |---|---|
@@ -111,8 +159,9 @@ Every part has a note with its decisions, tests, results and limitations:
 
 ## Results
 
-Google Colab T4, Qwen2.5-1.5B-Instruct in fp16, greedy, 64 new tokens per request,
-mean of 3 runs:
+Three servers ran the same model under the same load. "Naive" is this project serving
+one request at a time. Google Colab T4, Qwen2.5-1.5B-Instruct in fp16, greedy, 64 new
+tokens per request, mean of 3 runs:
 
 | Clients | Naive, tokens/s | mini-infer, tokens/s | vLLM 0.35.0, tokens/s |
 |---|---|---|---|
@@ -122,18 +171,20 @@ mean of 3 runs:
 | 16 | 21.5 | 235.7 | 622.6 |
 | 32 | 21.5 | 340.2 | 808.3 |
 
-What did not get faster:
+**What did not get faster:**
 
 - **Batching** does nothing for a single client. With 32, each client's tokens arrive
-  60 ms apart instead of 43.
-- **Int8** makes the 1.5B weights 42% smaller, but decoding 2.0 to 2.2 times slower.
-- **Speculative decoding** is 14% to 49% slower on the T4. The small model is not fast
-  enough there to pay for its guesses.
+  60 ms apart instead of 43 (median).
+- **Int8** makes the 1.5B weights 42% smaller than fp16, but decoding 2.0 to 2.2 times
+  slower.
+- **Speculative decoding** is 14% to 49% slower on the T4 in fp16. The small model is
+  not fast enough there to pay for its guesses.
 
-The [phase 7 note](docs/phase7-benchmarks.md) has latency, memory, all settings and
-the checks that the comparison is fair.
+The [phase 7 note](docs/phase7-benchmarks.md) has latency, memory, all settings, the
+checks that the comparison is fair, and likely reasons why vLLM is faster.
 
-## Reproduce the results
+<details>
+<summary><b>Reproduce the results</b></summary>
 
 Open `benchmarks/colab_servers.ipynb` in Google Colab with a T4 and follow its steps.
 It takes about 70 minutes. The upload it asks for is a zip of `benchmarks`, `docs`,
@@ -154,12 +205,28 @@ Without vLLM, add `--servers naive batched`. Raw data, a table and a plot are sa
 or printed from `benchmarks/results/`. To redraw the plot above:
 `python -m benchmarks.plots --label t4`.
 
+</details>
+
 ## Tests
+
+The tests check that the model's logits match transformers within a small tolerance,
+that greedy output is the same with and without the KV cache, and that requests in a
+batch get the same greedy output as they would alone (in float32 on a CPU).
 
 ```text
 pip install -e ".[test,bench]"
 pytest -m "not parity"      fast, no downloads; CI runs these on Python 3.11 and 3.14
 pytest -m parity            compares with transformers on the real model
+```
+
+## Project structure
+
+```text
+engine/       model, KV cache, scheduler, sampling, quantization, speculative decoding
+server/       HTTP API and text streaming
+benchmarks/   load generator, Colab notebooks, raw results and plots
+tests/        fast tests, and comparisons with transformers on the real model
+docs/         one design note per phase
 ```
 
 ## Limitations
