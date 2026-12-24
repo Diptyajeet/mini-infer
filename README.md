@@ -20,7 +20,7 @@ being imported from an inference library.
 
 **Contents:** [What is inside](#what-is-inside) · [Quick start](#quick-start) ·
 [How it works](#how-it-works) · [Results](#results) · [Tests](#tests) ·
-[Limitations](#limitations)
+[Limitations](#limitations) · [License](#license)
 
 ## What is inside
 
@@ -240,3 +240,7 @@ docs/         one design note per phase
 - Speculative decoding works for single requests only.
 - The Docker image was tested on a CPU. The GPU build described in the `Dockerfile` is
   untested.
+
+## License
+
+[MIT](LICENSE). The Qwen2.5 weights are downloaded separately and have their own license.
