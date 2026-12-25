@@ -22,7 +22,7 @@ being imported from an inference library.
 ![Speed and latency of the three servers](benchmarks/results/t4-servers.png)
 
 **Contents:** [What is inside](#what-is-inside) · [Quick start](#quick-start) ·
-[How it works](#how-it-works) · [Results](#results) · [Tests](#tests) ·
+[Run it on a GPU](#run-it-on-a-gpu) · [How it works](#how-it-works) · [Results](#results) · [Tests](#tests) ·
 [Limitations](#limitations) · [License](#license)
 
 ## What is inside
@@ -44,9 +44,8 @@ this project deals with one problem that this causes:
 
 The first start downloads Qwen2.5-0.5B-Instruct (about 1 GB). No GPU is needed: the
 server uses a GPU if PyTorch finds one, and the CPU otherwise. On a CPU it needs about
-3 GB of free memory, or about 1.5 GB with `--dtype float16`. An AMD GPU needs PyTorch
-for ROCm; the [phase 9 note](docs/phase9-gpu-comparison.md#running-it) has the steps
-that worked on one PC with WSL2, the only AMD system tested.
+3 GB of free memory, or about 1.5 GB with `--dtype float16`. For a T4 or an RX 9070 XT,
+see [Run it on a GPU](#run-it-on-a-gpu).
 
 ### 1. Get the code
 
@@ -85,17 +84,8 @@ python -m venv .venv
 
 ### 3. Send a request
 
-The easiest way is in the browser: open <http://127.0.0.1:8000/docs>, then
-`POST /v1/completions`, choose "Try it out" and send this:
-
-```json
-{"prompt": "The capital of France is", "max_tokens": 12, "temperature": 0}
-```
-
-<details>
-<summary>From a terminal instead</summary>
-
-Linux or macOS, streaming the answer token by token:
+Open a second terminal on the same computer. Linux or macOS, streaming the answer token
+by token:
 
 ```text
 curl -N http://127.0.0.1:8000/v1/completions -H "Content-Type: application/json" \
@@ -109,8 +99,6 @@ $body = '{"prompt": "The capital of France is", "max_tokens": 12, "temperature":
 (Invoke-RestMethod http://127.0.0.1:8000/v1/completions -Method Post -ContentType application/json -Body $body).choices[0].text
 ```
 
-</details>
-
 ### Options
 
 Add these to the end of the start command, with Docker too.
@@ -123,6 +111,61 @@ Add these to the end of the start command, with Docker too.
 | `--quantize int8` | less memory, but slower |
 | `--mode naive` | one request at a time, the baseline |
 | `--mode naive --draft-model Qwen/Qwen2.5-0.5B-Instruct` | speculative decoding, for the larger model |
+
+## Run it on a GPU
+
+These two were tested, both with 16 GB of GPU memory:
+
+| | NVIDIA T4 | AMD RX 9070 XT |
+|---|---|---|
+| Where | Google Colab, in the browser | Windows 11 PC, Ubuntu 24.04 in WSL2 |
+| PyTorch 2.14.1 for | CUDA 13.0 | ROCm 7.2 |
+| Time for the full benchmark | about 70 minutes | 39 minutes |
+| mini-infer with 32 clients | 340 tokens/s | 591 tokens/s |
+
+<details>
+<summary><b>T4: run the benchmark in Google Colab</b></summary>
+
+1. In the project folder, pack the code:
+   `python -m zipfile -c mini-infer.zip benchmarks docs engine server tests pyproject.toml`
+2. Open [colab_servers.ipynb](benchmarks/colab_servers.ipynb) in Google Colab and choose
+   **Runtime > Change runtime type > T4 GPU**.
+3. Run the cells from top to bottom and upload `mini-infer.zip` when asked. The last cell
+   downloads the results.
+
+</details>
+
+<details>
+<summary><b>RX 9070 XT: run the server in WSL2</b></summary>
+
+Install AMD's Adrenalin driver in Windows (tested: 26.8.1). Then, in Ubuntu 24.04 and in the
+project folder (the Python environment needs about 15 GB of disk space):
+
+```text
+sudo apt-get install python3-venv libatomic1 libquadmath0 libgomp1
+curl -LO https://github.com/ROCm/librocdxg/releases/download/v1.2.0/rocdxg-roct_1.2.0_amd64.deb
+dpkg -x rocdxg-roct_1.2.0_amd64.deb ~/rocdxg
+
+export LD_LIBRARY_PATH=~/rocdxg/opt/rocm/lib
+export HSA_ENABLE_DXG_DETECTION=1 ROCPROFILER_REGISTER_ENABLED=0
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/rocm7.2
+pip install -e .
+python -m server.app --model Qwen/Qwen2.5-1.5B-Instruct --max-slots 32
+```
+
+Repeat the two `export` lines in every new terminal. The
+[phase 9 note](docs/phase9-gpu-comparison.md#running-it) explains them and has the steps
+for the benchmark.
+
+</details>
+
+**Another NVIDIA GPU on Linux:** `pip install -e ".[bench]"`, then
+`python -m benchmarks.run_all --label my-gpu --hardware "my GPU" --servers naive batched`.
+To include vLLM, install it in an environment of its own and replace `--servers ...` with
+`--vllm /path/to/vllm`.
 
 ## How it works
 
@@ -165,21 +208,9 @@ Every part has a design note with its decisions, tests, results and limitations:
 
 ## Results
 
-Three servers ran the same model under the same load. "Naive" is this project serving
-one request at a time. Google Colab T4, Qwen2.5-1.5B-Instruct in fp16, greedy, 64 new
-tokens per request, mean of 3 runs:
-
-| Clients | Naive, tokens/s | mini-infer, tokens/s | vLLM 0.35.0, tokens/s |
-|---|---|---|---|
-| 1 | 21.1 | 21.2 | 61.9 |
-| 4 | 21.1 | 78.2 | 223.3 |
-| 8 | 21.3 | 140.4 | 384.1 |
-| 16 | 21.5 | 235.7 | 622.6 |
-| 32 | 21.5 | 340.2 | 808.3 |
-
-### T4 and RX 9070 XT
-
-The same benchmark on a PC with an AMD Radeon RX 9070 XT (RX), in tokens/s:
+Three servers ran the same model under the same load on a T4 and on an RX 9070 XT (RX).
+"Naive" is this project serving one request at a time. Tokens per second,
+Qwen2.5-1.5B-Instruct in fp16, greedy, 64 new tokens per request, mean of 3 runs:
 
 ![Tokens per second on both machines](benchmarks/results/compare-t4-rx9070xt.png)
 
@@ -191,13 +222,12 @@ The same benchmark on a PC with an AMD Radeon RX 9070 XT (RX), in tokens/s:
 | 16 | 21.5 | 37.7 | 235.7 | 405.2 | 622.6 | 1880.1 |
 | 32 | 21.5 | 36.5 | 340.2 | 590.6 | 808.3 | 3269.0 |
 
-mini-infer is 1.7 to 1.8 times as fast there, vLLM 2.7 to 4.0 times. Our server does not
-use the faster GPU fully, probably because it starts many small operations from Python.
+mini-infer is 1.7 to 1.8 times as fast on the RX, vLLM 2.7 to 4.0 times. Our server does
+not use the faster GPU fully, probably because it starts many small operations from
+Python.
 
 This compares two whole machines, not only two GPUs: the processor, operating system,
-driver and some software versions differ too. The PC ran Linux inside Windows (WSL2),
-where GPU memory could not be measured. Details are in the
-[phase 9 note](docs/phase9-gpu-comparison.md).
+driver and some software versions differ too.
 
 ### What did not get faster
 
@@ -208,34 +238,8 @@ where GPU memory could not be measured. Details are in the
 - **Speculative decoding** in fp16 is 14% to 49% slower on the T4 and 11% to 47% on the
   RX. The small model is not fast enough to pay for its guesses.
 
-The [phase 7 note](docs/phase7-benchmarks.md) has latency, memory, all settings, the
-checks that the comparison is fair, and likely reasons why vLLM is faster.
-
-<details>
-<summary><b>Reproduce the results</b></summary>
-
-Open `benchmarks/colab_servers.ipynb` in Google Colab with a T4 and follow its steps.
-It takes about 70 minutes. The upload it asks for is a zip of `benchmarks`, `docs`,
-`engine`, `server`, `tests` and `pyproject.toml`, called `mini-infer.zip`:
-
-```text
-python -m zipfile -c mini-infer.zip benchmarks docs engine server tests pyproject.toml
-```
-
-On your own Linux machine with an NVIDIA GPU and vLLM in an environment of its own (for
-an AMD GPU, see the [phase 9 note](docs/phase9-gpu-comparison.md#running-it)):
-
-```text
-pip install -e ".[bench]"
-python -m benchmarks.run_all --label my-gpu --hardware "my GPU" --vllm /path/to/vllm
-```
-
-Without vLLM, add `--servers naive batched`. Raw data, a table and a plot are saved in
-or printed from `benchmarks/results/`. To redraw the plot above:
-`python -m benchmarks.plots --label t4`. To compare two machines, add
-`--compare rx9070xt`.
-
-</details>
+Latency, memory, settings and fairness checks are in the notes for the
+[T4](docs/phase7-benchmarks.md) and the [RX 9070 XT](docs/phase9-gpu-comparison.md).
 
 ## Tests
 

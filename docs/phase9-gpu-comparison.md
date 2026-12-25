@@ -172,34 +172,51 @@ reached 77 degrees Celsius.
 
 ## Running it
 
-Install PyTorch for ROCm first, then the project. Check that the last command prints a
-ROCm version and not `None`:
+**1. The project.** The README has the
+[commands for WSL2](../README.md#run-it-on-a-gpu). They install AMD's library
+[librocdxg 1.2.0](https://github.com/ROCm/librocdxg/releases/tag/v1.2.0), which connects
+Linux programs to the Windows driver, and set three variables:
+
+| Variable | Why |
+|---|---|
+| `LD_LIBRARY_PATH` | where PyTorch finds `librocdxg.so` |
+| `HSA_ENABLE_DXG_DETECTION=1` | use the Windows driver |
+| `ROCPROFILER_REGISTER_ENABLED=0` | AMD's profiler crashes in WSL2 |
+
+Check that this prints a ROCm version and not `None`, then add what the benchmark needs:
 
 ```text
-pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/rocm7.2
-pip install -e ".[test,bench]"
 python -c "import torch; print(torch.version.hip, torch.cuda.get_device_name())"
-```
-
-In WSL2, this version also needed AMD's library
-[librocdxg 1.2.0](https://github.com/ROCm/librocdxg/releases/tag/v1.2.0) and three
-settings:
-
-```text
-export HSA_ENABLE_DXG_DETECTION=1            use the Windows driver
-export ROCPROFILER_REGISTER_ENABLED=0        the profiler crashes in WSL2
-export LD_LIBRARY_PATH=/path/to/librocdxg    the folder with librocdxg.so
+pip install -e ".[test,bench]"
 ```
 
 PyTorch 2.14.1 for ROCm 7.14 found the GPU on this PC, but its first operation never
 finished.
 
-vLLM needs an environment of its own with Python 3.14, and there the library that comes
-with its own ROCm, not the one above. On Ubuntu 24.04 these system packages were also
-installed: `libatomic1`, `libquadmath0`, `libgomp1`, `gcc` and `g++`. Then:
+**2. vLLM.** It needs `gcc`, `g++` and an environment of its own with Python 3.14:
 
 ```text
-python -m benchmarks.run_all --label my-gpu --hardware "my GPU" --vllm /path/to/vllm
+pip install vllm==0.35.0+rocm101 --extra-index-url https://wheels.vllm.ai/rocm/0.35.0/rocm101
+```
+
+vLLM must not see the three variables above, because it brings its own ROCm 10.1. A small
+script called `vllm` starts it with the right ones:
+
+```text
+#!/bin/sh
+unset HSA_ENABLE_DXG_DETECTION ROCPROFILER_REGISTER_ENABLED
+export LD_LIBRARY_PATH=/path/to/vllm-lib
+exec /path/to/vllm-env/bin/vllm "$@"
+```
+
+`vllm-lib` is a folder with two links, `librocdxg.so` and `libhsa-runtime64.so`. They
+point to the files with the same names and the ending `.so.1` in
+`site-packages/_rocm_sdk_core/lib` of the vLLM environment.
+
+**3. The benchmark.** Give it the script from step 2:
+
+```text
+python -m benchmarks.run_all --label my-gpu --hardware "my GPU" --vllm /path/to/script/vllm
 python -m benchmarks.plots --label t4 --compare my-gpu
 ```
 
