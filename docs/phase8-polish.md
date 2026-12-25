@@ -52,7 +52,6 @@ the real image did.
 
 ## Limitations
 
-- The workflow has not run on GitHub yet; that needs a repository.
 - The image for NVIDIA GPUs was not built or tested.
 - Docker with the default float32 was not run, for lack of memory.
 - The README's Linux and macOS steps were not followed one by one. macOS is untested.
