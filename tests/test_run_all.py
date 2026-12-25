@@ -80,6 +80,13 @@ def test_measures_every_server_with_known_timing(bench, tmp_path, capsys):
     table = capsys.readouterr().out
     assert table.count("| naive |") == table.count("| vllm |") == 2
     assert table.count("same text as naive for 4 of 4 prompts") == 2
+    assert table.count("peak GPU memory not measured,") == 2
+
+
+def test_measured_memory_is_in_the_summary(bench, monkeypatch, capsys):
+    monkeypatch.setattr(run_all, "gpu_memory_used", lambda: 700)
+    assert bench({"naive": ["--delay", "0.001"]}) == (0, 1)
+    assert "peak GPU memory 700 MiB (700 before)," in capsys.readouterr().out
 
 
 def test_plot_shows_the_measured_values(bench, tmp_path):
@@ -170,6 +177,44 @@ def test_peak_memory_is_the_highest_sample(monkeypatch):
     with run_all.watch_gpu_memory(interval=0.01) as memory:
         time.sleep(0.3)
     assert memory["peak_mib"] == 500
+
+
+def add_card(folder, name, total_mib, used_mib):
+    """Imitate the files that AMD's Linux driver has for one GPU, in bytes."""
+    device = folder / name / "device"
+    device.mkdir(parents=True)
+    (device / "mem_info_vram_total").write_text(f"{total_mib * 2**20}\n")
+    (device / "mem_info_vram_used").write_text(f"{used_mib * 2**20}\n")
+
+
+def test_amd_memory_of_one_card(tmp_path):
+    add_card(tmp_path, "card1", total_mib=16304, used_mib=1234)
+    assert run_all.amd_memory_used(tmp_path) == 1234
+
+
+@pytest.mark.parametrize("integrated, real", [("card0", "card1"), ("card1", "card0")])
+def test_amd_memory_ignores_integrated_graphics(tmp_path, integrated, real):
+    add_card(tmp_path, integrated, total_mib=512, used_mib=400)
+    add_card(tmp_path, real, total_mib=16304, used_mib=50)
+    assert run_all.amd_memory_used(tmp_path) == 50
+
+
+def test_amd_memory_without_the_files_is_none(tmp_path):
+    (tmp_path / "card0" / "device").mkdir(parents=True)  # as in WSL2
+    assert run_all.amd_memory_used(tmp_path) is None
+
+
+def test_amd_files_are_used_only_without_nvidia_smi(monkeypatch):
+    monkeypatch.setattr(run_all, "amd_memory_used", lambda: 42)
+    monkeypatch.setattr(run_all.shutil, "which", lambda _: None)
+    assert run_all.gpu_memory_used() == 42
+
+    class Answer:
+        stdout = "3300\n"
+
+    monkeypatch.setattr(run_all.shutil, "which", lambda _: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr(run_all.subprocess, "run", lambda *_, **__: Answer)
+    assert run_all.gpu_memory_used() == 3300
 
 
 def test_all_servers_get_the_same_limits():

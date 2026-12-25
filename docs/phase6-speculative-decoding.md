@@ -103,8 +103,9 @@ were kept for the quicksort prompt, but 41% to 56% for the other seven.
 
 ## Limitations
 
-- It is slower than normal decoding on the T4 with these two models. A target much
-  larger than the draft should gain more, but this was not measured.
+- It is slower than normal decoding with these two models, on the T4 and on the RX 9070
+  XT of [phase 9](phase9-gpu-comparison.md). A target much larger than the draft should
+  gain more, but this was not measured.
 - One request at a time.
 - k is fixed. Adapting it to the acceptance rate was not tried.
 - Both models and two caches must fit in memory.

@@ -121,8 +121,9 @@ above were measured before the fix.
 - Int8 saves memory but costs speed. Fast int8 needs specialised kernels.
 - A model is loaded in floating point first and then converted, so loading briefly
   needs more memory than running.
-- The int8 server has not been tested on a GPU. Phase 7 ran the server on a T4 in
+- The int8 server has not been tested on a GPU. Phases 7 and 9 ran the server on GPUs in
   fp16 only. The tests run on the CPU.
+- For the same benchmark on an AMD GPU, see [phase 9](phase9-gpu-comparison.md).
 
 ## Running it
 

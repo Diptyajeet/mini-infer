@@ -12,9 +12,12 @@ being imported from an inference library.
 - **15.8 times the throughput** of serving one request at a time, with 32 clients on
   a T4 GPU.
 - **First token in 1.1 seconds instead of 91** (median) under the same load.
+- **Runs on NVIDIA and AMD GPUs** with the same code: measured on a T4 and on a Radeon
+  RX 9070 XT.
 - **Checked against Hugging Face transformers**, and benchmarked against
   [vLLM](https://github.com/vllm-project/vllm), a production inference server. vLLM
-  is still 2.4 times faster; the [results](#results) show where.
+  is still 2.4 times faster on the T4 and 5.5 times on the RX 9070 XT; the
+  [results](#results) show where.
 
 ![Speed and latency of the three servers](benchmarks/results/t4-servers.png)
 
@@ -40,8 +43,10 @@ this project deals with one problem that this causes:
 ## Quick start
 
 The first start downloads Qwen2.5-0.5B-Instruct (about 1 GB). No GPU is needed: the
-server uses an NVIDIA GPU if PyTorch finds one, and the CPU otherwise. On a CPU it
-needs about 3 GB of free memory, or about 1.5 GB with `--dtype float16`.
+server uses a GPU if PyTorch finds one, and the CPU otherwise. On a CPU it needs about
+3 GB of free memory, or about 1.5 GB with `--dtype float16`. An AMD GPU needs PyTorch
+for ROCm; the [phase 9 note](docs/phase9-gpu-comparison.md#running-it) has the steps
+that worked on one PC with WSL2, the only AMD system tested.
 
 ### 1. Get the code
 
@@ -156,6 +161,7 @@ Every part has a design note with its decisions, tests, results and limitations:
 | Speculative decoding | [phase 6](docs/phase6-speculative-decoding.md) |
 | Benchmarks | [phase 7](docs/phase7-benchmarks.md) |
 | Docker, CI and this README | [phase 8](docs/phase8-polish.md) |
+| Comparison of two GPUs | [phase 9](docs/phase9-gpu-comparison.md) |
 
 ## Results
 
@@ -171,14 +177,36 @@ tokens per request, mean of 3 runs:
 | 16 | 21.5 | 235.7 | 622.6 |
 | 32 | 21.5 | 340.2 | 808.3 |
 
-**What did not get faster:**
+### T4 and RX 9070 XT
+
+The same benchmark on a PC with an AMD Radeon RX 9070 XT (RX), in tokens/s:
+
+![Tokens per second on both machines](benchmarks/results/compare-t4-rx9070xt.png)
+
+| Clients | Naive, T4 | Naive, RX | mini-infer, T4 | mini-infer, RX | vLLM, T4 | vLLM, RX |
+|---|---|---|---|---|---|---|
+| 1 | 21.1 | 38.2 | 21.2 | 38.5 | 61.9 | 164.7 |
+| 4 | 21.1 | 38.0 | 78.2 | 134.9 | 223.3 | 597.0 |
+| 8 | 21.3 | 38.0 | 140.4 | 244.1 | 384.1 | 1062.1 |
+| 16 | 21.5 | 37.7 | 235.7 | 405.2 | 622.6 | 1880.1 |
+| 32 | 21.5 | 36.5 | 340.2 | 590.6 | 808.3 | 3269.0 |
+
+mini-infer is 1.7 to 1.8 times as fast there, vLLM 2.7 to 4.0 times. Our server does not
+use the faster GPU fully, probably because it starts many small operations from Python.
+
+This compares two whole machines, not only two GPUs: the processor, operating system,
+driver and some software versions differ too. The PC ran Linux inside Windows (WSL2),
+where GPU memory could not be measured. Details are in the
+[phase 9 note](docs/phase9-gpu-comparison.md).
+
+### What did not get faster
 
 - **Batching** does nothing for a single client. With 32, each client's tokens arrive
-  60 ms apart instead of 43 (median).
+  60 ms apart instead of 43 on the T4, and 39 instead of 26 on the RX (median).
 - **Int8** makes the 1.5B weights 42% smaller than fp16, but decoding 2.0 to 2.2 times
-  slower.
-- **Speculative decoding** is 14% to 49% slower on the T4 in fp16. The small model is
-  not fast enough there to pay for its guesses.
+  slower on the T4 and 1.6 times on the RX.
+- **Speculative decoding** in fp16 is 14% to 49% slower on the T4 and 11% to 47% on the
+  RX. The small model is not fast enough to pay for its guesses.
 
 The [phase 7 note](docs/phase7-benchmarks.md) has latency, memory, all settings, the
 checks that the comparison is fair, and likely reasons why vLLM is faster.
@@ -194,7 +222,8 @@ It takes about 70 minutes. The upload it asks for is a zip of `benchmarks`, `doc
 python -m zipfile -c mini-infer.zip benchmarks docs engine server tests pyproject.toml
 ```
 
-On your own Linux machine with an NVIDIA GPU and vLLM in an environment of its own:
+On your own Linux machine with an NVIDIA GPU and vLLM in an environment of its own (for
+an AMD GPU, see the [phase 9 note](docs/phase9-gpu-comparison.md#running-it)):
 
 ```text
 pip install -e ".[bench]"
@@ -203,7 +232,8 @@ python -m benchmarks.run_all --label my-gpu --hardware "my GPU" --vllm /path/to/
 
 Without vLLM, add `--servers naive batched`. Raw data, a table and a plot are saved in
 or printed from `benchmarks/results/`. To redraw the plot above:
-`python -m benchmarks.plots --label t4`.
+`python -m benchmarks.plots --label t4`. To compare two machines, add
+`--compare rx9070xt`.
 
 </details>
 
@@ -238,8 +268,8 @@ docs/         one design note per phase
 - One GPU at most. Every slot reserves memory for the longest allowed request.
 - Prompts are prefilled one at a time, so a long prompt pauses all running requests.
 - Speculative decoding works for single requests only.
-- The Docker image was tested on a CPU. The GPU build described in the `Dockerfile` is
-  untested.
+- The Docker image was tested on a CPU. The NVIDIA build described in the `Dockerfile` is
+  untested, and there is none for AMD.
 
 ## License
 

@@ -57,10 +57,21 @@ def server_command(name: str, args: argparse.Namespace) -> list[str]:
     ]  # fmt: skip
 
 
+def amd_memory_used(cards: Path = Path("/sys/class/drm")) -> int | None:
+    """The same as gpu_memory_used, from the files of AMD's driver on native Linux."""
+    totals = list(cards.glob("card*/device/mem_info_vram_total"))
+    if not totals:
+        return None  # no AMD GPU, or WSL2 or Windows, which do not have these files
+    # Integrated graphics are a card too, but with less memory.
+    largest = max(totals, key=lambda file: int(file.read_text()))
+    used = largest.with_name("mem_info_vram_used")
+    return int(used.read_text()) // 2**20  # bytes to MiB
+
+
 def gpu_memory_used() -> int | None:
-    """Memory in use on the first GPU in MiB, by all programs; None without a GPU."""
+    """Memory in use on the GPU in MiB, by all programs; None if it cannot be read."""
     if not shutil.which("nvidia-smi"):
-        return None
+        return amd_memory_used()
     query = ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
     output = subprocess.run(query, capture_output=True, text=True, check=True).stdout
     return int(output.split()[0])
@@ -205,10 +216,13 @@ def comparison_table(results: dict[str, dict]) -> str:
         first, own = texts(next(iter(results.values()))), texts(result)
         same = sum(own[prompt] == text for prompt, text in first.items())
         memory = result["gpu_memory_mib"]
+        used = "not measured"
+        if memory["peak"] is not None:
+            used = f"{memory['peak']} MiB ({memory['before']} before)"
         most = max(s["tokens_per_message"] for s in result["summary"].values())
         lines.append(
-            f"\n{name}: peak GPU memory {memory['peak']} MiB "
-            f"({memory['before']} before), up to {most:.2f} tokens per message, "
+            f"\n{name}: peak GPU memory {used}, "
+            f"up to {most:.2f} tokens per message, "
             f"same text as {next(iter(results))} for {same} of {len(first)} prompts"
         )
     return "\n".join(lines)

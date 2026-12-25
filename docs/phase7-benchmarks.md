@@ -105,12 +105,15 @@ even greedy output. A short trial showed different text, so vLLM now runs with
 `--generation-config vllm`, and `run_all` prints how many texts agree.
 
 **In vLLM's disfavour:** this version ran the model through its Transformers backend,
-and FlashAttention 2 does not support the T4. Results on a newer GPU may differ.
+and FlashAttention 2 does not support the T4. On a newer GPU, an RX 9070 XT, vLLM's lead
+was larger: see [phase 9](phase9-gpu-comparison.md).
 
 ## Limitations
 
-- One GPU, one model, one output length. As all requests have 64 tokens, they finish
-  in groups, which suits batching. Mixed output lengths were not measured.
+- One model and one output length. As all requests have 64 tokens, they finish in
+  groups, which suits batching. Mixed output lengths were not measured.
+- These results are for a T4 only. [Phase 9](phase9-gpu-comparison.md) repeats them on
+  an AMD GPU.
 - The load generator shares the machine with the server.
 - At most 32 clients. vLLM had memory for many more requests, so its highest
   throughput may be above 808 tokens/s.
